@@ -6,27 +6,16 @@ This is a fork of [busy-clawd](https://github.com/samyin999/busy-clawd) by samyi
 
 > Fan-made. Not made, endorsed or supported by Anthropic. Clawd and the Claude logo belong to Anthropic.
 
-## Install
-
-**Claude app:** Plugins › Add marketplace › `danj707/busy-clawd-cloud`, then add **busy-clawd-cloud**.
-
-**Command line:**
-
-```
-claude plugin install busy-clawd-cloud --marketplace danj707/busy-clawd-cloud
-```
-
-The repository is private: the account installing it needs read access, or make the repository public.
-
 ## Where he shows
 
 | Surface | What you see |
 |---|---|
-| Claude desktop app (local or cloud session) | The full animation, right-aligned in a 4-row strip above the message box, with up to five minis as the width allows |
+| Claude desktop app, local session | The full animation (a `Client` surface module, 30 frames a second), right-aligned in a 4-row strip above the message box, with up to five minis as the width allows |
+| Claude desktop app, **cloud session** | The same animation drawn by the hooks module as a moving picture (`Svg`, about 5 pictures a second, same pace), because the app loads no surface module from a cloud session. Its clock stops once he settles after the work |
 | Mobile apps, VS Code | A still picture of what he is doing now, redrawn when that changes (these surfaces cannot run his animation) |
 | Terminal | One quiet line while Claude works (`▐▛▜▌ running a command`), nothing when idle |
 
-He steps aside while a survey holds the band, when you fold the band away (`[-]`), and when there is not room for him. Reduced motion keeps him still.
+A desktop that cannot load his surface module anywhere else gets the moving picture too, for the rest of the session. He steps aside while a survey holds the band, when you fold the band away (`[-]`), and when there is not room for him. Reduced motion keeps him still: the `Client` reads the setting, and the moving picture carries the still and shows it under `prefers-reduced-motion`.
 
 ## Privacy
 
@@ -39,7 +28,7 @@ claude plugin validate .
 claude plugin test .
 ```
 
-`hooks/register.tsx` follows the session and places him in the band; `hooks/still.ts` draws the still picture and the words; the rest of `hooks/` is the original's animation, unchanged.
+`hooks/register.tsx` follows the session and places him in the band; `hooks/film.ts` runs the moving picture for cloud sessions; `hooks/drawing.ts` draws one frame for both it and the `Client` (`hooks/clawd.tsx`); `hooks/still.ts` draws the still picture and the words; the rest of `hooks/` is the original's animation, unchanged.
 
 ## Licence
 

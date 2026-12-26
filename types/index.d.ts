@@ -30,11 +30,16 @@ export type Doing = {
   mail?: readonly Mail[]
 }
 
-/** Which try at drawing him this is, and whether he is away because the last one failed. */
-export type Stage = { take: number; isOff: boolean }
+/**
+ * Which try at drawing him this is, and whether he is away because the last one failed. `isFilm` once a desktop could not
+ * load his surface module: from then on the hooks module draws him as a moving picture there.
+ */
+export type Stage = { take: number; isOff: boolean; isFilm?: boolean }
+/** Counts the pictures of his moving picture. */
+export type Reel = { n: number }
 
 declare module 'claude-code' {
   interface PluginState {
-    'busy-clawd-cloud': { crew: Doing; stage: Stage }
+    'busy-clawd-cloud': { crew: Doing; stage: Stage; reel: Reel }
   }
 }

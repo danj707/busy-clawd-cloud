@@ -1,6 +1,6 @@
 {
   "name": "busy-clawd-cloud",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A small Clawd above the message box who acts out what Claude is doing, in cloud sessions viewed in the Claude app too. Fan-made fork of samyin999/busy-clawd; not made or endorsed by Anthropic.",
   "types": "./types/index.d.ts",
   "license": "MIT"

@@ -32,9 +32,12 @@ const alone = () => {
         waits.push(wait)
         return { cancel: () => (waits = waits.filter(one => one !== wait)) }
       },
+      // His moving picture's clock; this test only asks which drawing he gets.
+      every: () => ({ cancel: () => undefined }),
     },
     agent: { list: async () => [] },
-    ui: { resolve: () => ({ Box: 'Box', Client: 'Client' }) },
+    env: { get: async () => undefined },
+    ui: { resolve: () => ({ Box: 'Box', Client: 'Client', Svg: 'Svg' }) },
   } as unknown as EngineInterface
   const call = async (event: string, e: object): Promise<unknown> => {
     const done = await hooks.get(event)?.($, e, () => 'nothing of his')
@@ -49,7 +52,14 @@ const alone = () => {
       const tree = await call('ui.render', { surface: 'desktop', component: 'AbovePrompt', props: { bodyColumns: 93, maxRows: 10, hasSurvey: false, isCollapsed: false, isWorking: false } })
       return /"(clawd-\d+)"/.exec(JSON.stringify(tree))?.[1]
     },
-    fail: (element: string) => call('ui.fault', { element, phase: 'render', reason: 'did not answer a render within 2000ms' }),
+    fail: (element: string) => call('ui.fault', { surface: 'desktop', element, phase: 'render', reason: 'did not answer a render within 2000ms' }),
+    /** Says that the desktop could not load his surface module at all, as a cloud session's does. */
+    unloadable: (element: string) => call('ui.fault', { surface: 'desktop', element, phase: 'load', reason: "the plugin's surface module could not be loaded" }),
+    /** What the band holds: his Client, his moving picture, or nothing of his. */
+    kind: async (): Promise<string> => {
+      const tree = JSON.stringify(await call('ui.render', { surface: 'desktop', component: 'AbovePrompt', props: { bodyColumns: 93, maxRows: 10, hasSurvey: false, isCollapsed: false, isWorking: false } }))
+      return tree.includes('"Svg"') ? 'picture' : tree.includes('"Client"') ? 'client' : 'none'
+    },
     pass: async (ms: number): Promise<void> => {
       at += ms
       const due = waits.filter(wait => wait.due <= at)
@@ -130,4 +140,15 @@ test('when his ticks come late he asks for no drawing until they have been on ti
   expect(run(1, 900)).toEqual([false])
   expect(run(18, 33).some(Boolean)).toBe(false)
   expect(run(60, 33).every(Boolean)).toBe(true)
+})
+
+test('when the desktop cannot load his surface module at all, it gets his moving picture instead, and keeps it', async () => {
+  const { call, kind, unloadable, pass } = alone()
+  await call('session.start', {})
+  expect(await kind()).toBe('client')
+  await unloadable('clawd-0')
+  // No stepping out and no fault line: the picture is drawn by the hooks module, which needs no surface module.
+  expect(await kind()).toBe('picture')
+  await pass(120_000)
+  expect(await kind()).toBe('picture')
 })

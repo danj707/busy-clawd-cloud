@@ -3,6 +3,8 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import type { Act, Cut, Doing, Mail, OwnWork, ScreenAct, Shell, Stage } from '../types'
 import { actForTool, FOLLOWED, TO_SESSION } from './acts'
+import { roomFilm, startFilm, stepFilm, STEP_MS, tellFilm } from './film'
+import type { Film } from './film'
 import { PAUSE_FOR } from './motion'
 import { CLAY } from './pixels'
 import { COMPUTERS, HEIGHT, HELPER_WIDTH, isScreenAct, MOST_HELPERS, PER_COLUMN, PER_ROW, WIDTH } from './scenes'
@@ -12,6 +14,8 @@ const START: Doing = { act: 'idle', task: null, computer: 0, helpers: [], born: 
 const crew = atom({ plugin: 'busy-clawd-cloud', key: 'crew' } as const, START)
 const FIRST: Stage = { take: 0, isOff: false }
 const stage = atom({ plugin: 'busy-clawd-cloud', key: 'stage' } as const, FIRST)
+/** Counts the pictures of his moving picture, so the band draws each new one. */
+const reel = atom({ plugin: 'busy-clawd-cloud', key: 'reel' } as const, { n: 0 })
 
 /** Columns kept clear at the band's left and right ends, so he never touches its edge or the engine's `[-]` beside it. */
 const MARGIN = 2
@@ -27,6 +31,36 @@ export const roomFor = (bodyColumns: number): number => {
 }
 /** CSS pixels for each of his own small pixels where he is drawn as a still picture (mobile, VS Code). */
 const SVG_SCALE = 1.25
+/** The same on the desktop, where the `Client` draws each of his pixels as 4/3 of a CSS pixel: four rows of the band. */
+const FILM_SCALE = 4 / 3
+
+/**
+ * Whether this is a cloud session, which the desktop app shows without loading any surface module from it: his `Client`
+ * only draws a fault line there, so the hooks module draws him as a moving picture instead (`film.ts`).
+ */
+const isCloud = async ($: EngineInterface): Promise<boolean> => (await $.env.get('CLAUDE_CODE_REMOTE').catch(() => undefined)) === 'true'
+/** His moving picture, once a band has drawn it, and the clock that moves it on while there is anything to show. */
+let film: Film | undefined
+let rolling: Timer | undefined
+const stopRolling = (): void => {
+  rolling?.cancel()
+  rolling = undefined
+}
+/** Has the band draw the newest picture. */
+function showPicture($: EngineInterface): void {
+  void update($, reel, ({ n }) => ({ n: (n + 1) % 1_000_000 })).catch(() => undefined)
+}
+/** Starts his clock, unless it is going already or nobody draws the picture. It stops itself once he has settled. */
+function roll($: EngineInterface): void {
+  if (film === undefined || rolling !== undefined) return
+  rolling = $.clock.every(STEP_MS, () => {
+    if (film === undefined) return stopRolling()
+    tellFilm(film, now())
+    const { isNew, isGoingOn } = stepFilm(film)
+    if (isNew) showPicture($)
+    if (!isGoingOn) stopRolling()
+  })
+}
 
 /** What the main conversation is doing; `team` only while it waits on its agents with nothing of its own to do. */
 let main: Act = 'idle'
@@ -164,6 +198,10 @@ function tell($: EngineInterface): void {
   const news = JSON.stringify(now())
   if (news === told) return
   told = news
+  if (film !== undefined) {
+    if (tellFilm(film, now())) showPicture($)
+    roll($)
+  }
   // Read as it is written, so whichever write lands last holds the latest.
   void update($, crew, () => now()).catch(() => {
     told = ''
@@ -313,7 +351,7 @@ async function comeBack($: EngineInterface): Promise<void> {
   comingBack = undefined
   isAway = false
   if (!(await read($, stage)).isOff) return
-  await update($, stage, ({ take }) => ({ take: take + 1, isOff: false }))
+  await update($, stage, was => ({ ...was, take: was.take + 1, isOff: false }))
 }
 /** Takes him out of the picture, and brings him back in a while. */
 async function stepOut($: EngineInterface): Promise<void> {
@@ -325,7 +363,7 @@ async function stepOut($: EngineInterface): Promise<void> {
   falls += 1
   comingBack?.cancel()
   comingBack = wait === undefined ? undefined : $.clock.after(wait, () => void comeBack($).catch(() => undefined))
-  await update($, stage, ({ take }) => ({ take, isOff: true }))
+  await update($, stage, was => ({ ...was, isOff: true }))
 }
 
 // No theme is set, so every color, panel and font stays the app's own.
@@ -561,7 +599,9 @@ export const register: Register = on => {
   // Only says that a drawing of his failed. The app then draws this spot again by itself, without him.
   on('ui.fault', async ($, e, next) => {
     const now = await read($, stage)
-    if (!isAway && !now.isOff && e.element === nameOf(now)) await stepOut($)
+    // A desktop that cannot load his surface module at all gets his moving picture instead, for the rest of the session.
+    if (e.surface === 'desktop' && e.phase === 'load' && now.isFilm !== true) await update($, stage, ({ take }) => ({ take, isOff: false, isFilm: true }))
+    else if (!isAway && !now.isOff && now.isFilm !== true && e.element === nameOf(now)) await stepOut($)
 
     return next(e)
   })
@@ -607,6 +647,23 @@ export const register: Register = on => {
     }
 
     const now = await read($, stage)
+    if (now.isFilm === true || (await isCloud($))) {
+      // Read so that each new picture draws the band again.
+      await read($, reel)
+      if (film === undefined) film = startFilm(doing, room)
+      else {
+        tellFilm(film, doing)
+        roomFilm(film, room)
+      }
+      roll($)
+      const { Box, Svg } = $.ui.resolve(e)
+
+      return (
+        <Box width={bodyColumns} height={ROWS} justifyContent="flex-end" paddingRight={MARGIN}>
+          <Svg source={film.svg} alt={wordsFor(doing)} width={(WIDTH + room * HELPER_WIDTH) * FILM_SCALE} height={HEIGHT * FILM_SCALE} />
+        </Box>
+      )
+    }
     if (now.isOff) return next(e)
     const { Box, Client } = $.ui.resolve(e)
 

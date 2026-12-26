@@ -1,23 +1,15 @@
 import type { ClientModule } from 'claude-code'
 
 import type { Doing } from '../types'
-import { greet, isGreeting, press, step, typing } from './clicks'
-import { begin, betweenOf, dropOf, FRAME_MS, FRAMES_PER_TICK, hear, idleOf, isMoving, move, stillOf, tick, timekeeper, timeOf } from './motion'
+import { isGreeting, press, step } from './clicks'
+import { draw } from './drawing'
+import { begin, FRAME_MS, FRAMES_PER_TICK, hear, isMoving, move, tick, timekeeper } from './motion'
 import type { Live } from './motion'
 import { deliver } from './post'
-import { frame, HEIGHT, HELPER_WIDTH, JUMP, PER_COLUMN, PER_ROW, WIDTH } from './scenes'
+import { HEIGHT, HELPER_WIDTH, PER_COLUMN, PER_ROW, WIDTH } from './scenes'
 import type { Part } from './scenes'
 
 type Props = Doing & { room: number }
-
-const draw = (live: Live, room: number, isStill: boolean): Part[] => {
-  const shown = isStill && live.shown !== undefined ? { act: live.shown.act, t: 18 } : live.shown
-  const helpers = isStill ? live.helpers.map(helper => ({ ...helper, age: 60, isBlinking: false, ...(helper.leaving !== undefined && { leaving: helper.cut === undefined ? JUMP : 3 }) })) : typing(live)
-  greet(live, isStill)
-  const between = isStill ? stillOf(live) : betweenOf(live)
-
-  return frame(live.scene, isStill ? 18 : timeOf(live), live.computer, shown, { helpers, room }, dropOf(live), isStill ? undefined : idleOf(live), !isStill && live.lids.shut > 0, between)
-}
 
 /** Each drawn Clawd's own progress, kept beside its surface because a surface's state is read-only. */
 const lives = new WeakMap<object, { live: Live; room: number }>()
