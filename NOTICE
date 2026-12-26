@@ -1,0 +1,6 @@
+busy-clawd-cloud is a fork of busy-clawd by samyin999 (https://github.com/samyin999/busy-clawd),
+used under the MIT License (see LICENSE, whose copyright notice is kept as it was).
+The fork moves Clawd from the BesidePrompt cell to the AbovePrompt band so he shows in cloud sessions.
+
+Fan-made. Not made, endorsed or supported by Anthropic. Clawd and the Claude logo belong to Anthropic.
+The MIT License covers the code only, not the Clawd character or the Claude logo.
