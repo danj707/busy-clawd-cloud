@@ -2,7 +2,7 @@ import type { On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 
 import type { Doing } from '../types'
-import { filmSvg, MOST_QUIET_STEPS, startFilm, stepFilm, STEP_MS, tellFilm } from './film'
+import { BREAK_STEPS, filmSvg, MOST_QUIET_STEPS, startFilm, stepFilm, STEP_MS, tellFilm } from './film'
 import { MOST_HELPERS } from './scenes'
 import { stillParts, stillSvg } from './still'
 
@@ -29,18 +29,23 @@ test('his moving picture moves on as its clock ticks while he works', () => {
   expect([...seen].every(svg => svg.length < 131072)).toBe(true)
 })
 
-test('his clock stops once the work is over and he has settled', () => {
+test('his clock stops once the work is over, his breaks are over and he has settled', () => {
   const film = startFilm(CODING, 0)
   for (let i = 0; i < 10; i++) stepFilm(film)
   tellFilm(film, { ...IDLE, task: 'code', computer: 1, born: 2 })
   let steps = 0
   let going = true
-  while (going && steps < MOST_QUIET_STEPS + 5) {
+  let breaks = 0
+  while (going && steps < BREAK_STEPS + MOST_QUIET_STEPS + 5) {
+    const wasIdle = film.live.idle !== undefined
     going = stepFilm(film).isGoingOn
+    if (!wasIdle && film.live.idle !== undefined) breaks += 1
     steps += 1
   }
   expect(going).toBe(false)
-  expect(steps <= MOST_QUIET_STEPS).toBe(true)
+  expect(steps <= BREAK_STEPS + MOST_QUIET_STEPS).toBe(true)
+  // Four minutes of little breaks first: several moments, not one.
+  expect(breaks).toBeGreaterThan(3)
   // Asked to go on anyway, nothing changes: he is at rest.
   const { svg } = film
   expect(stepFilm(film).isNew || film.svg !== svg).toBe(false)

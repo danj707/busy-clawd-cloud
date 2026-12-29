@@ -1,4 +1,4 @@
-import type { Act, Cut, ScreenAct } from '../types'
+import type { Act, Cut, ScreenAct, WorkProp } from '../types'
 import { callDrops, compacting, gaveOut, goesOff, goodnight, leftOn, nightcap, NOTICED, ROUND, signal, signalRest, TRY, trying } from './cases'
 import type { LeftOn, Press } from './cases'
 import { IDLES, isIn } from './idles'
@@ -6,6 +6,8 @@ import { attends, flying, heldPage, hisFace, holdsAt, isHolding, stage } from '.
 import type { Plane, Reading, Show, Staged } from './mail'
 import { BLUE, body, CLAY, clicked, ease, eyes, GOLD, GRAY, GREEN, hand, HAND, HEIGHT, HELPER_WIDTH, INK, keys, LEFT, legs, LINE, MINT, paint, PALE, PAPER, pick, put, r, RED, stamp, stub, times, WIDTH, within } from './pixels'
 import type { Look, Part } from './pixels'
+import { flairParts, workProp } from './props'
+import type { Kind } from './sky'
 
 export { COMPUTERS, HEIGHT, HELPER_WIDTH, MOST_HELPERS, PER_COLUMN, PER_ROW, WIDTH } from './pixels'
 export type { Part } from './pixels'
@@ -572,7 +574,7 @@ const helperAt = (left: number, helper: Helper): void => {
 export const isScreenAct = (scene: Scene): scene is ScreenAct => Object.hasOwn(SCREENS, scene)
 
 /** Which way he is passing the time, how far into it he is, in tenths of a second, and how much he is still at it, from 1 to 0. */
-export type Idle = { which: number; t: number; into?: number }
+export type Idle = { which: number; t: number; into?: number; variant?: number; weather?: Kind; isDark?: boolean }
 /** Every agent at work, and how many of them there is room for beside him. */
 export type Crew = { helpers: readonly Helper[]; room: number }
 const ALONE: Crew = { helpers: [], room: 0 }
@@ -597,6 +599,10 @@ export type Between = {
   /** The message he is at, which plays over it all, and the planes in the air. */
   show?: Show | undefined
   planes?: readonly Plane[]
+  /** What he works with for the tool now running, held still with reduced motion, and a burst of confetti or a sweat drop, tenths of a second in. */
+  prop?: WorkProp
+  isPropStill?: boolean
+  flair?: { kind: 'confetti' | 'sweat'; t: number }
 }
 
 /**
@@ -713,12 +719,27 @@ export const frame = (scene: Scene, t: number, computer: number, shown?: Shown, 
     if (passing === undefined || idle === undefined) stand(isGlad ? 'happy' : 'open', isCalled ? -3 : isGlad ? 1 : over !== undefined ? 3 : 0)
     else {
       paint.into = idle.into ?? 1
+      paint.weather = idle.weather ?? 'clear'
+      paint.isDark = idle.isDark ?? false
+      paint.variant = idle.variant ?? 0
       passing.draw(idle.t)
       paint.into = 1
     }
   }
+  // His prop for the tool now running, once he is at it and not in the middle of a message.
+  if (between.prop !== undefined && isScreenAct(scene) && scene !== 'team' && scene !== 'stuck' && staged === undefined && (between.leaving ?? 0) === 0) {
+    paint.origin = his + LEFT
+    paint.drop = down
+    workProp(between.prop, t, between.isPropStill === true)
+  }
   if (between.leftOn !== undefined) leftOn(between.leftOn)
   staged?.front?.()
+  if (between.flair !== undefined) {
+    paint.origin = his + LEFT
+    paint.drop = 0
+    if (between.flair.kind === 'confetti') paint.origin = 0
+    flairParts(between.flair.kind, between.flair.t, between.flair.kind === 'confetti' ? his + WIDTH : WIDTH)
+  }
   if (planes.length > 0) {
     paint.origin = paint.drop = 0
     within(0, 0, his + WIDTH, HEIGHT, () => planes.forEach(plane => flying(plane, plane.place ?? helpers.find(({ id }) => id === plane.to)?.place ?? 0, room)))

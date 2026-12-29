@@ -1,11 +1,14 @@
 import type { Doing } from '../types'
 import { step } from './clicks'
 import { draw } from './drawing'
-import { begin, FRAME_MS, FRAMES_PER_TICK, hear, isMoving, move, tick } from './motion'
+import { backdropParts, lampFor, spanFor, spanSvg, towards } from './backdrop'
+import type { Span } from './backdrop'
+import { begin, FRAME_MS, FRAMES_PER_TICK, hear, isMoving, move, setMood, stillIdleOf, tick } from './motion'
 import type { Live } from './motion'
 import { deliver } from './post'
 import { HEIGHT, HELPER_WIDTH, WIDTH } from './scenes'
 import type { Part } from './scenes'
+import type { SkyNow } from './sky'
 import { stillParts } from './still'
 
 /**
@@ -21,6 +24,8 @@ export const STEP_MS = 200
 export const FRAMES_PER_STEP = Math.round(STEP_MS / FRAME_MS)
 /** Steps with nothing to do after which he is left as he is, even if he has not quite settled. */
 export const MOST_QUIET_STEPS = 150
+/** Steps after the work stops in which he still takes little breaks (coffee, a snack, the window) before he rests: four minutes, ending before he would fall asleep. */
+export const BREAK_STEPS = 1200
 
 export type Film = {
   live: Live
@@ -34,6 +39,13 @@ export type Film = {
   key: string
   /** Steps in a row with nothing to do, while he is not busy. */
   quiet: number
+  /** The sky behind him, if known; steps so far, which move its clouds and rain; and how far the desk lamp is on. */
+  sky?: SkyNow
+  steps: number
+  lamp: number
+  /** How wide the band is, in columns, and how tall the picture is drawn, in CSS pixels, when it fills the band; absent, his own part alone. */
+  columns?: number
+  heightPx?: number
 }
 
 /** Whether there is work going on for him to act out. */
@@ -53,17 +65,27 @@ export const filmSvg = (parts: readonly Part[], still: readonly Part[], room: nu
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${HEIGHT}" width="${width}" height="${HEIGHT}" shape-rendering="crispEdges">${style}<g class="m">${rects(parts)}</g><g class="s">${rects(still)}</g></svg>`
 }
 
+const STYLE = '<style>.s{display:none}@media (prefers-reduced-motion: reduce){.m{display:none}.s{display:inline}}</style>'
 const picture = (film: Film): void => {
-  const parts = draw(film.live, film.room, false)
-  const key = JSON.stringify(parts)
+  const span: Span = spanFor(film.columns, film.room, film.heightPx)
+  const { sky } = film
+  const back = sky === undefined ? [] : backdropParts(sky, (film.steps * FRAMES_PER_STEP) / FRAMES_PER_TICK, film.room, film.lamp, false, span)
+  const him = draw(film.live, film.room, false)
+  const key = JSON.stringify([span, back, him])
   if (key === film.key) return
   film.key = key
-  film.svg = filmSvg(parts, stillParts(film.live.doing, film.room), film.room)
+  const still = stillParts(film.live.doing, film.room, stillIdleOf(film.live))
+  if (sky === undefined && film.columns === undefined) film.svg = filmSvg(him, still, film.room)
+  else {
+    const stillBack = sky === undefined ? [] : backdropParts(sky, 0, film.room, lampFor(sky, isBusy(film.live.doing)), true, span)
+    film.svg = spanSvg(span, [{ back, him, cls: 'm' }, { back: stillBack, him: still, cls: 's' }], STYLE)
+  }
 }
 
 /** Him from where he is now, already in place, as he is when first drawn. */
-export const startFilm = (doing: Doing, room: number): Film => {
-  const film: Film = { live: begin(doing), room, heard: JSON.stringify(doing), frames: 0, svg: '', key: '', quiet: 0 }
+export const startFilm = (doing: Doing, room: number, sky?: SkyNow, columns?: number, heightPx?: number): Film => {
+  const film: Film = { live: begin(doing), room, heard: JSON.stringify(doing), frames: 0, svg: '', key: '', quiet: 0, steps: 0, lamp: lampFor(sky, isBusy(doing)), ...(sky !== undefined && { sky }), ...(columns !== undefined && { columns }), ...(heightPx !== undefined && { heightPx }) }
+  if (sky !== undefined) setMood(film.live, sky)
   picture(film)
 
   return film
@@ -81,10 +103,25 @@ export const tellFilm = (film: Film, doing: Doing): boolean => {
   return true
 }
 
+/** The sky changed: another minute, or new weather. True when the picture changed with it. */
+export const skyFilm = (film: Film, sky: SkyNow): boolean => {
+  if (JSON.stringify(sky) === JSON.stringify(film.sky)) return false
+  film.sky = sky
+  setMood(film.live, sky)
+  const key = film.key
+  picture(film)
+
+  return film.key !== key
+}
+
 /** The band is another width now: how many helpers fit changed. True when the picture changed with it. */
-export const roomFilm = (film: Film, room: number): boolean => {
-  if (room === film.room) return false
+export const roomFilm = (film: Film, room: number, columns?: number, heightPx?: number): boolean => {
+  if (room === film.room && columns === film.columns && heightPx === film.heightPx) return false
   film.room = room
+  if (columns === undefined) delete film.columns
+  else film.columns = columns
+  if (heightPx === undefined) delete film.heightPx
+  else film.heightPx = heightPx
   const key = film.key
   picture(film)
 
@@ -98,10 +135,13 @@ export const roomFilm = (film: Film, room: number): boolean => {
 export const stepFilm = (film: Film): { isNew: boolean; isGoingOn: boolean } => {
   const { live, room } = film
   const busy = isBusy(live.doing)
+  // For a while after the work he takes little breaks; after that he does not start anything, so the picture can rest.
+  const onBreak = !busy && film.quiet < BREAK_STEPS
+  film.steps += 1
+  film.lamp = towards(film.lamp, lampFor(film.sky, busy))
   for (let i = 0; i < FRAMES_PER_STEP; i++) {
     film.frames = (film.frames + 1) % FRAMES_PER_TICK
-    // With nothing going on he does not start passing the time, so the picture can come to rest.
-    if (film.frames === 0) tick(live, busy)
+    if (film.frames === 0) tick(live, busy || onBreak)
     deliver(live, room, false)
     move(live, room, false)
     step(live, false)
@@ -111,7 +151,7 @@ export const stepFilm = (film: Film): { isNew: boolean; isGoingOn: boolean } => 
   const isNew = film.key !== key
   film.quiet = busy ? 0 : film.quiet + 1
   const isSettled = !isMoving(live) && live.lids.shut === 0
-  const isGoingOn = busy || (!isSettled && film.quiet < MOST_QUIET_STEPS)
+  const isGoingOn = busy || onBreak || (!isSettled && film.quiet < BREAK_STEPS + MOST_QUIET_STEPS)
 
   return { isNew, isGoingOn }
 }

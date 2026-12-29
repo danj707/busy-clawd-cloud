@@ -1,7 +1,41 @@
 {
   "name": "busy-clawd-cloud",
-  "version": "0.2.0",
-  "description": "A small Clawd above the message box who acts out what Claude is doing, in cloud sessions viewed in the Claude app too. Fan-made fork of samyin999/busy-clawd; not made or endorsed by Anthropic.",
+  "version": "0.3.0",
+  "description": "Clawd, an animated buddy who works, snacks and sips coffee under your real sky and weather while Claude runs tools",
+  "author": { "name": "Rec" },
   "types": "./types/index.d.ts",
-  "license": "MIT"
+  "license": "MIT",
+  "userConfig": {
+    "city": {
+      "type": "string",
+      "title": "Your city",
+      "description": "Where Clawd's sky and weather come from, such as \"Boston\" or \"Denver\". Looked up once on Open-Meteo. Leave empty for New York's weather.",
+      "default": ""
+    },
+    "latitude": {
+      "type": "string",
+      "title": "Latitude (optional)",
+      "description": "Instead of a city: your latitude, such as 42.36. Needs Longitude too; when both are set they win over the city.",
+      "default": ""
+    },
+    "longitude": {
+      "type": "string",
+      "title": "Longitude (optional)",
+      "description": "Instead of a city: your longitude, such as -71.06. Needs Latitude too.",
+      "default": ""
+    },
+    "timeZone": {
+      "type": "string",
+      "title": "Time zone (optional)",
+      "description": "An IANA time zone such as America/Chicago. Empty: your city's zone, else your computer's clock (America/New_York in a cloud session).",
+      "default": ""
+    },
+    "units": {
+      "type": "string",
+      "title": "Temperature units",
+      "description": "F for Fahrenheit, C for Celsius.",
+      "default": "F",
+      "options": ["F", "C"]
+    }
+  }
 }

@@ -1,7 +1,16 @@
 {
   "name": "busy-clawd-cloud",
-  "owner": { "name": "danj707" },
+  "owner": {
+    "name": "Rec"
+  },
+  "metadata": {
+    "description": "Rec's Claude Code mods: Clawd, an animated buddy under your real sky and weather."
+  },
   "plugins": [
-    { "name": "busy-clawd-cloud", "source": "./", "description": "Clawd above the message box in Claude Code cloud sessions: acts out what Claude is doing. Fork of samyin999/busy-clawd (MIT)." }
+    {
+      "name": "busy-clawd-cloud",
+      "source": "./",
+      "description": "Clawd, an animated buddy who works, snacks and sips coffee under your real sky and weather while Claude runs tools"
+    }
   ]
 }

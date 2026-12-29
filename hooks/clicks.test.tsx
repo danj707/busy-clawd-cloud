@@ -151,8 +151,9 @@ test('clicked while he stands about, he smiles and waves for one to two seconds,
   expect(isGreeting(him.live)).toBe(false)
 })
 
-const SMILERS = ['Waves', 'Meets a butterfly', 'Watches a sprout grow']
-test('clicked during any of his idles, he only smiles, and the idle goes on undisturbed', () => {
+const SMILERS = ['Waves', 'Meets a butterfly', 'Watches a sprout grow', 'Eats a donut', 'Waters the plant', 'Spins in his chair', 'Looks out the window', 'Tosses a paper ball', 'Does a little dance', 'Has a late-night pizza']
+// Thirty idles, each clicked at three or four points: longer than the usual five seconds on a busy machine.
+test('clicked during any of his idles, he only smiles, and the idle goes on undisturbed', { timeoutMs: 30_000 }, () => {
   IDLES.forEach(({ name, lasts }, which) => {
     // In two of them his face is out of sight for a while, so his smile comes when it shows again.
     const isHiding = name === 'Turns round' || name === 'Hides, then peeks'

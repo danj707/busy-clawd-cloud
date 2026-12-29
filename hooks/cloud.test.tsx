@@ -24,7 +24,7 @@ const engine = (on: On): void => {
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
 }
 
-test('the band holds him on desktop, a still of him on mobile and in VS Code, and four rows at most', async ($, on) => {
+test('the band holds him on desktop, a still of him on mobile and in VS Code; four rows for the Client, five for a picture when there is room', async ($, on) => {
   engine(on)
   for (const surface of ['desktop', 'mobile', 'vscode'] as const) {
     const ui = await $.ui.mount(band(surface))
@@ -32,8 +32,12 @@ test('the band holds him on desktop, a still of him on mobile and in VS Code, an
     const svg = await ui.find({ type: 'Svg' })
     expect([surface, client !== undefined, svg !== undefined]).toEqual([surface, surface === 'desktop', surface !== 'desktop'])
     const tree = (await ui.drawn()) as { props?: { height?: unknown } }
-    expect([surface, tree.props?.height]).toEqual([surface, 4])
+    expect([surface, tree.props?.height]).toEqual([surface, surface === 'desktop' ? 4 : 5])
     await ui.unmount()
+    // A band with only four rows gets a picture four rows tall.
+    const short = await $.ui.mount(band(surface, { maxRows: 4 }))
+    expect([surface, ((await short.drawn()) as { props?: { height?: unknown } }).props?.height]).toEqual([surface, 4])
+    await short.unmount()
   }
 })
 

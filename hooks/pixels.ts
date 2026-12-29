@@ -1,3 +1,5 @@
+import type { Kind } from './sky'
+
 /** One flat rectangle: x, y, width, height, color, in his own small pixels. */
 export type Part = readonly [number, number, number, number, string]
 
@@ -40,7 +42,23 @@ type Window = { left: number; top: number; right: number; bottom: number }
  * passing the time: 1 while he is, falling to 0 as he puts it away. `lean` is how far he leans toward his screen, off his
  * feet, and `shrug` how far his arms are up.
  */
-export const paint: { parts: Part[]; origin: number; drop: number; isBlinking: boolean; window?: Window | undefined; into: number; lean: number; shrug: number } = {
+export const paint: {
+  parts: Part[]
+  origin: number
+  drop: number
+  isBlinking: boolean
+  window?: Window | undefined
+  into: number
+  lean: number
+  shrug: number
+  /** For a pastime that looks outside or picks one of two endings: the weather now, whether it is dark, and a number it may choose by. */
+  weather: Kind
+  isDark: boolean
+  variant: number
+} = {
+  weather: 'clear',
+  isDark: false,
+  variant: 0,
   parts: [],
   origin: LEFT,
   drop: 0,

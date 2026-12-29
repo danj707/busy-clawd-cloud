@@ -1,2 +1,8 @@
 .claude-plugin/types/
 node_modules/
+# Rendered test frames and scratch output
+*.frame.png
+frames/
+renders/
+*.log
+.DS_Store

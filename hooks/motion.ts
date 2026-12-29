@@ -4,6 +4,8 @@ import type { LeftOn, Press } from './cases'
 import { holdsWork } from './mail'
 import type { Plane, Reading, Show } from './mail'
 import { IDLES } from './idles'
+import { draw as drawFrom, newBag, weightOf } from './moments'
+import type { Bag, Mood } from './moments'
 import { handsRest, HEIGHT, isScreenAct, JUMP, restOf } from './scenes'
 import type { Between, Helper, Idle, Scene, Shown } from './scenes'
 
@@ -43,7 +45,7 @@ const ASLEEP_AFTER = 3000
 const FIRST_IDLE = 40
 const IDLE_GAP = 400
 /** He does this many other things before he does the same one again. */
-const REMEMBERS = 12
+const REMEMBERS = 3
 
 /** Frames each move takes: popping up, ducking down behind the message box, and walking along. */
 const RISE = 13
@@ -162,6 +164,20 @@ export type Live = {
   idle?: Idle & { away?: number }
   untilIdle: number
   lately: number[]
+  /** The shuffled bag his moments come out of, what the time and weather are (which weigh them), and whether the last scene was a job done. */
+  bag: Bag
+  mood?: Mood
+  afterDone?: boolean
+  /** A burst over the picture now going on, tenths of a second in, and the number of the last one heard of. */
+  flair?: { kind: 'confetti' | 'sweat'; t: number }
+  flairN: number
+}
+
+/** Tenths of a second a burst of confetti or a sweat drop lasts. */
+export const FLAIR_FOR = 30
+/** Sets what weighs his next moment: the local hour, part of the day and the weather. */
+export const setMood = (live: Live, mood: Omit<Mood, 'afterDone'>): void => {
+  live.mood = { ...mood, ...(live.afterDone === true && { afterDone: true }) }
 }
 
 /** Starts off quickly, goes a touch too far and settles. */
@@ -235,6 +251,7 @@ export const change = (live: Live): void => {
   // However long he took to finish comes out of what follows, so his first idle, getting up and falling asleep are no later.
   const took = live.scene === 'compact' ? 0 : Math.round((live.finishing ?? 0) / FRAMES_PER_TICK)
   live.untilIdle = Math.max(0, FIRST_IDLE - (live.scene === 'done' ? WINDING_DOWN : took))
+  live.afterDone = live.scene === 'done' && live.wanted === 'idle'
   // His hands go on from where they stopped, if it is the same computer.
   live.beat = live.computer === live.doing.computer ? (handsRest(live.scene, live.computer, live.beat) ?? 0) : 0
   live.scene = live.wanted
@@ -266,7 +283,7 @@ export const begin = (doing: Doing): Live => {
   // Nor is a message from before. Each kind goes on taking turns from how many there have been.
   const seen = doing.mail?.at(-1)?.id ?? 0
   const post = { waiting: [], seen, turns: { plane: seen % 2 === 0, jelly: seen % 2 === 0 } }
-  const live: Live = { doing, wanted: scene, scene, since: 0, part: 0, beat: 0, aloft: 0, cap: 0, cocoa: 0, lingered: 0, computer: doing.computer, helpers: [], lids: lids(), post, mailed: 0, planes: [], untilIdle: FIRST_IDLE, lately: [] }
+  const live: Live = { doing, wanted: scene, scene, since: 0, part: 0, beat: 0, aloft: 0, cap: 0, cocoa: 0, lingered: 0, computer: doing.computer, helpers: [], lids: lids(), post, mailed: 0, planes: [], untilIdle: FIRST_IDLE, lately: [], bag: newBag(Math.floor(Math.random() * 2 ** 32)), flairN: doing.flair?.n ?? 0 }
   change(live)
   delete live.cover
   live.aloft = fullAloft(scene)
@@ -281,6 +298,10 @@ export const begin = (doing: Doing): Live => {
 /** Takes in what he was just told: his next scene, and who is working for him now. */
 export const hear = (live: Live, doing: Doing): void => {
   if (live.doing.act !== doing.act) live.wanted = doing.act
+  if (doing.flair !== undefined && doing.flair.n !== live.flairN) {
+    live.flairN = doing.flair.n
+    live.flair = { kind: doing.flair.kind, t: 0 }
+  }
   live.doing = doing
   let behind = 0
   live.helpers.forEach(helper => {
@@ -323,11 +344,20 @@ const passTime = (live: Live, isWatched: boolean): void => {
     live.untilIdle = IDLE_GAP
   } else if (live.untilIdle > 0) live.untilIdle -= 1
   else if (isWatched) {
-    const fresh = IDLES.map((_, i) => i).filter(i => !live.lately.includes(i))
-    const which = fresh[Math.floor(Math.random() * fresh.length)] ?? 0
-    live.idle = { which, t: 0 }
+    const which = nextMoment(live)
+    live.idle = { which, t: 0, variant: live.bag.seed % 7 }
     live.lately = [which, ...live.lately].slice(0, REMEMBERS)
+    delete live.afterDone
+    if (live.mood !== undefined) delete live.mood.afterDone
   }
+}
+
+/** The next moment out of his bag: none he did lately, weighted by the time of day, the weather and how the work went. */
+export const nextMoment = (live: Live): number => {
+  const mood: Mood = { hour: 12, phase: 'day', kind: 'clear', ...live.mood, ...(live.afterDone === true && { afterDone: true }) }
+  const weight = (i: number): number => (live.lately.includes(i) ? 0 : weightOf(IDLES[i]?.flavour ?? 'other', mood))
+
+  return drawFrom(live.bag, IDLES.length, weight)
 }
 
 /** Moves his hands on, and stops them at the first place they can once he is finishing off or looking up. */
@@ -377,6 +407,7 @@ export const tick = (live: Live, isWatched = true): void => {
     helper.isBlinking = helper.lids.shut > 0
   })
   blink(live.lids)
+  if (live.flair !== undefined && ++live.flair.t >= FLAIR_FOR) delete live.flair
   if (live.leftOn !== undefined) live.leftOn.age += 1
   // Nothing else gets going until he is up.
   if (live.swap !== undefined) return
@@ -555,10 +586,23 @@ export const isMoving = (live: Live): boolean =>
   isGesturing(live.scene, live.since) ||
   (live.leftOn !== undefined && (live.leftOn.risen < RISE || live.leftOn.ducked > 0 || live.leftOn.over !== undefined)) ||
   live.idle !== undefined ||
+  live.flair !== undefined ||
   live.helpers.some(({ risen, walked, leaving, reads }) => (risen > 0 && risen < RISE) || walked < WALK || leaving !== undefined || reads !== undefined)
 /** What he is passing the time with, drawn as finely as his jump. Once he is putting it away it goes no further. */
-export const idleOf = ({ idle, part }: Live): Idle | undefined =>
-  idle && (idle.away === undefined ? { which: idle.which, t: idle.t + part } : { which: idle.which, t: idle.t, into: 1 - stroll(idle.away / PUT_AWAY) })
+export const idleOf = ({ idle, part, mood }: Live): Idle | undefined => {
+  if (idle === undefined) return undefined
+  const extra = { ...(idle.variant !== undefined && { variant: idle.variant }), ...(mood !== undefined && { weather: mood.kind, isDark: mood.phase === 'night' || mood.phase === 'dusk' }) }
+
+  return idle.away === undefined ? { which: idle.which, t: idle.t + part, ...extra } : { which: idle.which, t: idle.t, into: 1 - stroll(idle.away / PUT_AWAY), ...extra }
+}
+/** His moment held still at its middle, for reduced motion: one pose per moment. */
+export const stillIdleOf = (live: Live): Idle | undefined => {
+  const { idle } = live
+  if (idle === undefined || idle.away !== undefined) return undefined
+  const moving = idleOf(live)
+
+  return moving && { ...moving, t: Math.floor((IDLES[idle.which]?.lasts ?? 0) / 2) }
+}
 /** The time to draw him at. Only the jump and a few other movements are drawn finer than a tenth of a second. */
 export const timeOf = (live: Live): number => live.since + (isJumping(live) || isGesturing(live.scene, live.since) ? live.part : 0)
 /** The little terminal as it is to be drawn. */
@@ -581,13 +625,15 @@ export const betweenOf = (live: Live): Between => {
     press: live.press,
     show,
     planes,
+    ...(live.doing.prop !== undefined && { prop: live.doing.prop }),
+    ...(live.flair !== undefined && { flair: { kind: live.flair.kind, t: live.flair.t + live.part } }),
   }
 }
 /** The same with motion turned down: held still, his hands are off the keys and nothing is on its way in or out. */
 export const stillOf = (live: Live): Between => {
-  const { cap, cocoa, leftOn, show } = betweenOf(live)
+  const { cap, cocoa, leftOn, show, prop } = betweenOf(live)
 
-  return { beat: 0, isResting: true, show, cap, cocoa, press: { n: 0, p: 0, up: 1, sat: 1 }, leftOn: leftOn && { ...leftOn, t: 18, ...(leftOn.over !== undefined && { over: 5 }) } }
+  return { beat: 0, isResting: true, show, cap, cocoa, ...(prop !== undefined && { prop, isPropStill: true }), press: { n: 0, p: 0, up: 1, sat: 1 }, leftOn: leftOn && { ...leftOn, t: 18, ...(leftOn.over !== undefined && { over: 5 }) } }
 }
 
 /** How far down behind the message box he is himself. */

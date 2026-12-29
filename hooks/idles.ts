@@ -1,11 +1,13 @@
-import { BLUE, body, CLAY, ease, edge, eyes, GOLD, GRAY, GREEN, hand, HAND, INK, legs, LINE, paint, PALE, PAPER, pick, r, RED, stub, times } from './pixels'
+import { BLUE, body, CLAY, ease, edge, eyes, GOLD, GRAY, GREEN, hand, HAND, INK, legs, LINE, paint, PALE, PAPER, pick, r, RED, stub, times, within } from './pixels'
 import type { Look } from './pixels'
+import type { Flavour } from './moments'
+import { isWet } from './sky'
 
 /**
  * Small ways to pass the time. Each is a few quiet seconds, close to him and no taller than his thoughts, and starts and
  * ends with him just standing there. When something comes up, `paint.into` falls from 1 to 0 and he puts it away.
  */
-export type Pastime = { name: string; lasts: number; draw: (t: number) => void }
+export type Pastime = { name: string; lasts: number; draw: (t: number) => void; flavour?: Flavour }
 
 const PINK = '#ee8fb4'
 
@@ -74,6 +76,7 @@ export const IDLES: readonly Pastime[] = [
   {
     name: 'Yawns',
     lasts: 34,
+    flavour: 'yawn',
     draw: t => {
       const open = during(t, 4, 26, 7)
       him({ look: open > 0.25 ? 'shut' : 'open', squash: -1.6 * open, left: 2 * open, right: 2 * open })
@@ -84,6 +87,7 @@ export const IDLES: readonly Pastime[] = [
   {
     name: 'Stretches',
     lasts: 36,
+    flavour: 'stretch',
     draw: t => {
       const up = during(t, 3, 30, 8)
       him({ look: up > 0.4 ? 'shut' : 'open', squash: -2.6 * up, left: 9 * up, right: 9 * up, lean: isIn(t, 13, 21) ? wave(t - 13, 8) : 0 })
@@ -106,6 +110,7 @@ export const IDLES: readonly Pastime[] = [
   {
     name: 'Has a coffee',
     lasts: 80,
+    flavour: 'coffee',
     draw: t => {
       const has = during(t, 0, 78, 5)
       const sip = during(t, 18, 34, 6) + during(t, 50, 64, 6)
@@ -339,4 +344,280 @@ export const IDLES: readonly Pastime[] = [
       if (isIn(t, 10, 66) && paint.into > 0.5) times(3, i => r(50 + i * 3 + ((t + i * 5) % 10) * 0.6, 46 - ((t + i * 3) % 10) * 0.3, 1, 1, LINE))
     },
   },
+  ...BREAKS(),
 ]
+
+const BROWN = '#7a4a26'
+const STEEL = '#4b4f58'
+const CRUMB = '#e0b25a'
+
+/**
+ * His break moments: a few seconds each (20 to 60 tenths), all starting and ending with him just standing there, props
+ * coming up from behind the message box and going back down there.
+ */
+function BREAKS(): Pastime[] {
+  return [
+    {
+      name: 'Gets a coffee from the machine',
+      lasts: 60,
+      flavour: 'coffee',
+      draw: t => {
+        // The machine comes up beside him; he pours a cup, takes it and sips, steam and all.
+        const has = during(t, 0, 60, 6)
+        const pours = isIn(t, 12, 28)
+        const holds = isIn(t, 28, 57)
+        const sip = during(t, 36, 52, 4)
+        him({ ex: isIn(t, 4, 12) || isIn(t, 22, 28) ? 3 : 0, right: pours ? 2 : holds ? 1 + sip : 0, look: sip > 0.6 ? 'shut' : 'open' })
+        thing(() => {
+          const top = 50 - 24 * has
+          r(52, top, 12, 22, STEEL)
+          r(51, top - 1, 14, 2, '#2f3238')
+          r(54, top + 3, 2, 2, pours ? RED : GREEN)
+          r(58, top + 3, 4, 2, PALE)
+          r(57, top + 8, 3, 2, '#2f3238')
+          if (pours) {
+            r(58, top + 10, 1, 5, BROWN)
+            r(56, top + 15, 5, 5, PAPER)
+          }
+        })
+        if (holds) {
+          const x = 38 - sip * 14
+          const y = 34 - sip + 16 * ease(t, 52, 57)
+          thing(() => {
+            mug(x, y, t)
+            hand(x + 5, y + 1)
+          })
+        }
+      },
+    },
+    {
+      name: 'Munches some chips',
+      lasts: 48,
+      flavour: 'snack',
+      draw: t => {
+        const has = during(t, 0, 48, 5)
+        const u = (t - 8) % 10
+        const isEating = isIn(t, 8, 40)
+        const up = isEating ? during(u, 1, 6, 2) : 0
+        const chews = isEating && isIn(u, 6, 10)
+        him({ right: 7 * up, squash: chews && Math.floor(t) % 2 === 0 ? 0.6 : 0, look: chews ? 'shut' : 'open' })
+        thing(() => {
+          const y = 49 - 16 * has
+          r(39, y, 7, 10, RED)
+          r(39, y + 3, 7, 3, GOLD)
+          r(40, y - 1, 5, 1, PALE)
+          hand(37, y + 5)
+          if (up > 0.6) r(28, 37, 2, 1, GOLD)
+        })
+        if (chews && paint.into > 0.5)
+          times(2, i => {
+            const fall = ((u - 6) / 4) * (8 + i * 2)
+            r(23 + i * 4, 40 + fall, 1, 1, CRUMB)
+          })
+      },
+    },
+    {
+      name: 'Eats a donut',
+      lasts: 44,
+      flavour: 'snack',
+      draw: t => {
+        const has = during(t, 0, 44, 5)
+        const bite = during(t, 10, 18, 3) + during(t, 22, 30, 3) + during(t, 32, 38, 3)
+        const bites = (t >= 14 ? 1 : 0) + (t >= 26 ? 1 : 0) + (t >= 35 ? 1 : 0)
+        him({ right: has + bite * 5, look: bite > 0.6 ? 'happy' : 'open', squash: bite > 0.8 && Math.floor(t) % 2 === 0 ? 0.6 : 0 })
+        thing(() => {
+          const x = 38 - bite * 10
+          const y = 50 - 16 * has - bite * 2
+          // A ring, with a bite more gone each time.
+          r(x, y, 7, 2, PINK)
+          r(x, y + 2, 2, 3, PINK)
+          r(x + 5, y + 2, 2, 3, PINK)
+          r(x, y + 5, 7, 2, '#c98a4b')
+          if (bites > 0) r(x + 5, y, 2, 2 + bites, HAND)
+          r(x + 2, y, 1, 1, PAPER)
+          hand(x + 6, y + 3)
+        })
+        if ((isIn(t, 14, 20) || isIn(t, 26, 32)) && paint.into > 0.5) r(26, 41 + ((t * 2) % 7), 1, 1, CRUMB)
+      },
+    },
+    {
+      name: 'Waters the plant',
+      lasts: 52,
+      flavour: 'plant',
+      draw: t => {
+        const has = during(t, 0, 52, 6)
+        const tilt = during(t, 14, 38, 4)
+        const perk = Math.round(ease(t, 26, 36) * 2)
+        him({ right: 2 * has + tilt, ex: isIn(t, 16, 36) ? 3 : 0, look: isIn(t, 38, 46) ? 'happy' : 'open' })
+        thing(() => {
+          const pot = 57 - 16 * has
+          r(56, pot, 7, 7, HAND)
+          r(55, pot, 9, 2, CLAY)
+          r(59, pot - 5 - perk, 1, 5 + perk, GREEN)
+          r(56, pot - 4 - perk, 3, 2, GREEN)
+          r(60, pot - 6 - perk, 3, 2, GREEN)
+          const y = 51 - 19 * has - tilt
+          r(40, y, 8, 5, GRAY)
+          r(48, y - tilt * 2, 3, 1, GRAY)
+          r(42, y - 2, 4, 1, GRAY)
+          hand(38, y + 1)
+        })
+        if (tilt > 0.8 && paint.into > 0.5) times(3, i => r(51 + i, 31 + ((t * 1.5 + i * 3) % 9), 1, 1, BLUE))
+      },
+    },
+    {
+      name: 'Spins in his chair',
+      lasts: 40,
+      flavour: 'chair',
+      draw: t => {
+        const has = during(t, 0, 40, 6)
+        const spin = isIn(t, 8, 32) ? Math.sin(((t - 8) / 6) * Math.PI) : 0
+        thing(() => {
+          // The chair back turns with him, narrower side-on.
+          const w = 30 - Math.round(Math.abs(spin) * 14)
+          const y = 48 - 26 * has
+          r(24 - w / 2, y, w, 18, '#3f454e')
+          r(24 - w / 2 + 2, y + 2, w - 4, 3, '#5c6470')
+          r(22, y + 18, 4, 8, '#3f454e')
+          r(14, y + 24, 20, 2, '#3f454e')
+        }, 30)
+        him({ lean: 2 * spin, ex: Math.round(3 * spin), look: isIn(t, 14, 26) ? 'happy' : 'open', left: isIn(t, 10, 30) ? 2 : 0, right: isIn(t, 10, 30) ? 2 : 0 })
+        if (isIn(t, 10, 30) && paint.into > 0.5) {
+          r(4, 30 + Math.round(spin * 2), 4, 1, LINE)
+          r(40, 34 - Math.round(spin * 2), 4, 1, LINE)
+        }
+      },
+    },
+    {
+      name: 'Looks out the window',
+      lasts: 56,
+      flavour: 'window',
+      draw: t => {
+        const has = during(t, 0, 56, 6)
+        const kind = paint.weather
+        const isRainy = isWet(kind)
+        const reacts = during(t, 16, 46, 5)
+        const isSnow = kind === 'snow'
+        const isNice = kind === 'clear' || kind === 'partly'
+        him({
+          ex: isIn(t, 4, 15) || isIn(t, 46, 52) ? 3 : 0,
+          look: (isNice || isSnow) && reacts > 0.6 ? 'happy' : 'open',
+          right: isSnow ? 7 * reacts : isRainy ? 3 * reacts : 0,
+          squash: kind === 'storm' && isIn(t, 24, 27) ? -1.5 : 0,
+          lean: isNice ? reacts : 0,
+        })
+        // The window comes up like a blind, a row at a time, and goes down the same way when he is called away.
+        const shown = during(t, 0, 56, 12) * paint.into
+        const top = 20
+        within(44, 40 - 20 * shown, 72, 40, () => {
+          const pane = paint.isDark ? '#1b2a52' : isNice ? '#8cc4f2' : '#a9b3bf'
+          r(48, top, 24, 20, '#e9e4d8')
+          r(50, top + 2, 20, 16, pane)
+          r(59.5, top + 2, 1, 16, '#e9e4d8')
+          r(50, top + 9.5, 20, 1, '#e9e4d8')
+          if (isNice) r(paint.isDark ? 63 : 52, top + 3, 3, 3, paint.isDark ? PAPER : GOLD)
+          if (isRainy) times(4, i => r(51 + i * 5, top + 2 + ((t * 1.6 + i * 4) % 14), 0.5, 2, BLUE))
+          if (isSnow) times(4, i => r(52 + i * 5, top + 2 + ((t * 0.6 + i * 4) % 15), 1, 1, PAPER))
+          if (kind === 'cloudy' || kind === 'fog') r(51, top + 4, 9, 3, PALE)
+          if (kind === 'storm' && isIn(t % 20, 0, 2)) r(62, top + 3, 2, 5, GOLD)
+        })
+        if (isRainy && reacts > 0) {
+          // A tiny umbrella opens over him, and folds again when he is called away.
+          const open = reacts * paint.into
+          const w = Math.round(22 * open)
+          if (w > 0) {
+            r(37, 34 - Math.round(14 * open), 1, Math.round(14 * open), HAND)
+            r(24 - w / 2 + 13, 34 - Math.round(16 * open), w, 2, RED)
+            if (w > 4) r(24 - w / 2 + 15, 32.5 - Math.round(16 * open), w - 4, 1.5, RED)
+          }
+        }
+        if (isSnow && isIn(t, 18, 40) && paint.into > 0.5) r(40, Math.min(26, 10 + (t - 18) * 1.2), 1, 1, PAPER)
+      },
+    },
+    {
+      name: 'Tosses a paper ball',
+      lasts: 44,
+      flavour: 'toss',
+      draw: t => {
+        const has = during(t, 0, 44, 5)
+        const isMiss = paint.variant % 3 === 2
+        const wind = during(t, 10, 17, 2)
+        const flight = ease(t, 16, 26)
+        const after = during(t, 27, 41, 3)
+        him({
+          right: isIn(t, 3, 16) ? 2 + wind * 6 : isMiss ? 6 * after : 5 * after,
+          look: after > 0.5 ? (isMiss ? 'shut' : 'happy') : 'open',
+          ex: isIn(t, 14, 30) ? 3 : 0,
+          ey: isMiss && after > 0.5 ? 1 : 0,
+        })
+        thing(() => {
+          const bin = 48 - 9 * has
+          r(68, bin, 9, 9, GRAY)
+          r(67, bin, 11, 1.5, STEEL)
+        })
+        if (t < 16 && t > 3) thing(() => r(38, 33 - wind * 4, 3, 3, PAPER))
+        else if (flight > 0 && flight < 1 && paint.into === 1) {
+          const [x1, y1] = isMiss ? [80, 44] : [71, 40]
+          const x = 40 + (x1 - 40) * flight
+          const y = 30 + (y1 - 30) * flight - 14 * 4 * flight * (1 - flight)
+          r(x, y, 3, 3, PAPER)
+        } else if (isMiss && flight >= 1 && t < 40) {
+          const bounce = Math.abs(Math.sin((t - 26) * 0.9)) * 3 * (1 - ease(t, 26, 32))
+          thing(() => r(80, 45 - bounce, 3, 3, PAPER))
+        }
+      },
+    },
+    {
+      name: 'Does a little dance',
+      lasts: 40,
+      flavour: 'dance',
+      draw: t => {
+        const on = during(t, 2, 38, 4)
+        const beat = wave(t, 8)
+        him({
+          lean: 2 * beat * on,
+          left: on * (2 + 4 * Math.max(0, beat)),
+          right: on * (2 + 4 * Math.max(0, -beat)),
+          feet: isIn(t, 4, 36) ? (beat > 0 ? [2, 0, 0, 0] : [0, 0, 0, 2]) : [0, 0, 0, 0],
+          squash: on * Math.max(0, wave(t, 4)) * 0.8,
+          look: isIn(t, 5, 35) ? 'happy' : 'open',
+        })
+        ;[6, 18].forEach((from, i) => {
+          const u = t - from
+          if (u > 0 && u < 16 && paint.into > 0.5) note(42 + i * 4 + wave(u, 10), 28 - u * 0.7, u > 1.5 && u < 14.5 && paint.into === 1)
+        })
+      },
+    },
+    {
+      name: 'Has a late-night pizza',
+      lasts: 56,
+      flavour: 'pizza',
+      draw: t => {
+        const has = during(t, 0, 56, 6)
+        const lid = during(t, 6, 50, 5)
+        const eat = during(t, 16, 44, 4)
+        const bite = isIn(t, 18, 42) ? Math.max(0, wave(t - 18, 8)) : 0
+        him({ right: eat * (3 + bite * 3), look: bite > 0.7 ? 'happy' : 'open', ex: isIn(t, 4, 14) ? 3 : 0 })
+        thing(() => {
+          const box = 48 - 6 * has
+          r(42, box, 20, 6, '#c9925a')
+          r(42, box, 20, 1, BROWN)
+          const h = Math.round(lid * 9 * paint.into)
+          if (h > 0) r(42, box - h, 20, h, '#d9a66e')
+          if (h > 4) r(48, box - h + 2, 8, 1, RED)
+          const x = 40 - eat * 12 - bite * 2
+          const y = box - eat * 8
+          if (eat > 0.1 && paint.into === 1) {
+            r(x, y, 6, 2, GOLD)
+            r(x + 1, y + 2, 4, 2, GOLD)
+            r(x + 2, y + 4, 2, 1.5, GOLD)
+            r(x + 2, y + 1, 1, 1, RED)
+            r(x, y - 1, 6, 1, '#c98a4b')
+            hand(x + 5, y + 1)
+          }
+          if (isIn(t, 18, 24) && paint.into === 1) r(x + 3, y + 5, 0.5, Math.min(6, box - y - 4), PAPER)
+        })
+      },
+    },
+  ]
+}

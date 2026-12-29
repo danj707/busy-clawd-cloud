@@ -1,14 +1,19 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Act, Cut, Doing, Mail, OwnWork, ScreenAct, Shell, Stage } from '../types'
+import type { Act, Cut, Doing, Flair, Mail, OwnWork, ScreenAct, Shell, SkyState, SkyView, Stage, WorkProp } from '../types'
 import { actForTool, FOLLOWED, TO_SESSION } from './acts'
-import { roomFilm, startFilm, stepFilm, STEP_MS, tellFilm } from './film'
+import { heightFor, roomInBand } from './backdrop'
+import { roomFilm, skyFilm, startFilm, stepFilm, STEP_MS, tellFilm } from './film'
 import type { Film } from './film'
 import { PAUSE_FOR } from './motion'
 import { CLAY } from './pixels'
 import { COMPUTERS, HEIGHT, HELPER_WIDTH, isScreenAct, MOST_HELPERS, PER_COLUMN, PER_ROW, WIDTH } from './scenes'
+import { isTestCommand, workPropFor } from './moments'
+import { iconOf, skyColor, skyNow } from './sky'
 import { doingWords, stillSvg, wordsFor } from './still'
+import { refresh } from './weather'
+import type { Settings } from './weather'
 
 const START: Doing = { act: 'idle', task: null, computer: 0, helpers: [], born: 0 }
 const crew = atom({ plugin: 'busy-clawd-cloud', key: 'crew' } as const, START)
@@ -16,11 +21,75 @@ const FIRST: Stage = { take: 0, isOff: false }
 const stage = atom({ plugin: 'busy-clawd-cloud', key: 'stage' } as const, FIRST)
 /** Counts the pictures of his moving picture, so the band draws each new one. */
 const reel = atom({ plugin: 'busy-clawd-cloud', key: 'reel' } as const, { n: 0 })
+/** The weather cache (the place, its last conditions, when last tried), and the sky as drawn now, which redraws the band when it changes. */
+const skyStore = atom({ plugin: 'busy-clawd-cloud', key: 'sky' } as const, {} as SkyState)
+const view = atom({ plugin: 'busy-clawd-cloud', key: 'view' } as const, { sky: null } as { sky: SkyView | null })
+
+/** Each teammate's own settings (`/config`), read as the module loads. */
+let settings: Settings = { city: '', latitude: '', longitude: '', timeZone: '', units: 'F' }
+const settingsFrom = (options: Readonly<Record<string, unknown>> | undefined): Settings => {
+  const text = (key: string): string => (typeof options?.[key] === 'string' ? (options[key] as string).trim() : '')
+  return { city: text('city'), latitude: text('latitude'), longitude: text('longitude'), timeZone: text('timeZone'), units: text('units').toUpperCase() === 'C' ? 'C' : 'F' }
+}
+/** The machine's own time zone, which is the person's when Claude runs on their computer. */
+const machineZone = (): string | undefined => {
+  try {
+    const zone = new Intl.DateTimeFormat().resolvedOptions().timeZone
+
+    // A machine on UTC is almost always a server (a cloud session's is), which says nothing of where the person is.
+    return zone === '' || /^(Etc\/)?(UTC|GMT)$/.test(zone) ? undefined : zone
+  } catch {
+    return undefined
+  }
+}
+/** The zone the time is told in: the setting, else the set city's, else the machine's, else New York's. */
+const zoneFor = (state: SkyState): string =>
+  settings.timeZone !== '' ? settings.timeZone : state.place !== undefined && !state.place.isDefault && state.place.tz !== undefined ? state.place.tz : (machineZone() ?? 'America/New_York')
+/** The sky now, worked out from the cache and the clock. */
+let sky: SkyView | undefined
+let skyClock: Timer | undefined
+let isFetching = false
+const MINUTE = 60_000
+/** Works the sky out again, and fetches the weather when it is due. Never throws, never waits on the network. */
+async function updateSky($: EngineInterface): Promise<void> {
+  const at = await $.clock.now()
+  const state = await read($, skyStore)
+  const next = skyNow({ ms: at, tz: zoneFor(state), weather: state.weather, units: settings.units })
+  if (JSON.stringify(next) !== JSON.stringify(sky)) {
+    sky = next
+    if (film !== undefined && skyFilm(film, next)) showPicture($)
+    await update($, view, () => ({ sky: next }))
+  }
+  if (isFetching) return
+  isFetching = true
+  void refresh($, state, settings, at)
+    .then(async fresh => {
+      if (JSON.stringify(fresh) === JSON.stringify(state)) return
+      await update($, skyStore, () => fresh)
+      if (fresh.weather !== state.weather) await updateSky($)
+    })
+    .catch(() => undefined)
+    .finally(() => {
+      isFetching = false
+    })
+}
+/** Every minute, without a busy loop: the clock moves the sun on, and every fifteen minutes the weather is fetched again. */
+function startSky($: EngineInterface): void {
+  if (skyClock !== undefined) return
+  try {
+    skyClock = $.clock.every(MINUTE, () => void updateSky($).catch(() => undefined))
+    // Not straight away: started from drawing the band, a write would be refused (drawing is pure). From the clock it is not.
+    $.clock.after(1, () => void updateSky($).catch(() => undefined))
+  } catch {
+    // No clock here: the sky is simply not drawn.
+  }
+}
 
 /** Columns kept clear at the band's left and right ends, so he never touches its edge or the engine's `[-]` beside it. */
 const MARGIN = 2
-/** Rows he takes: his own height, which is the band's whole row. */
+/** Rows he takes: his own height, which is the band's whole row; and as a picture, one more when the band has it. */
 const ROWS = HEIGHT / PER_ROW
+const BIG_ROWS = ROWS + 1
 /** Columns he takes himself, without helpers. */
 const ALONE = WIDTH / PER_COLUMN
 /** How many helpers fit to his left in a band this wide. */
@@ -29,10 +98,6 @@ export const roomFor = (bodyColumns: number): number => {
 
   return Math.max(0, Math.min(MOST_HELPERS, Math.floor(free / (HELPER_WIDTH / PER_COLUMN))))
 }
-/** CSS pixels for each of his own small pixels where he is drawn as a still picture (mobile, VS Code). */
-const SVG_SCALE = 1.25
-/** The same on the desktop, where the `Client` draws each of his pixels as 4/3 of a CSS pixel: four rows of the band. */
-const FILM_SCALE = 4 / 3
 
 /**
  * Whether this is a cloud session, which the desktop app shows without loading any surface module from it: his `Client`
@@ -100,6 +165,16 @@ const hears = (id: string): void => void heard.set(id, (heard.get(id) ?? 0) + 1)
 const cut = new Map<number, Cut>()
 const REMEMBERED = 24
 const HOW_CUT: Readonly<Record<string, Cut>> = { error: 'failed', refusal: 'failed', failed: 'failed', aborted: 'stopped', killed: 'stopped' }
+
+/** The prop for the tool now running, a burst of confetti or a sweat drop, and when this response started. */
+let prop: WorkProp | undefined
+let flair: Flair | undefined
+let turnStartedAt = 0
+/** A response this long that ends well earns confetti. */
+const LONG_JOB = 2 * 60_000
+const burst = (kind: Flair['kind']): void => {
+  flair = { kind, n: (flair?.n ?? 0) + 1 }
+}
 
 /** The latest messages, and how many of them are kept. */
 let mail: readonly Mail[] = []
@@ -185,6 +260,8 @@ const now = (): Doing => ({
   ...(shell !== undefined && { shell }),
   ...(isCompacted !== undefined && { isCompacted }),
   ...(mail.length > 0 && { mail }),
+  ...(prop !== undefined && { prop }),
+  ...(flair !== undefined && { flair }),
 })
 /** Tells him what is going on. It is never waited on, so it can't hold up a reply, a tool or an agent. */
 let told = ''
@@ -367,8 +444,10 @@ async function stepOut($: EngineInterface): Promise<void> {
 }
 
 // No theme is set, so every color, panel and font stays the app's own.
-export const register: Register = on => {
+export const register: Register = (on, options) => {
+  settings = settingsFrom(options)
   on('session.start', async ($, e, next) => {
+    startSky($)
     // After a reload he picks up where he was, but counts his helpers afresh.
     const last = await read($, crew)
     computer = last.computer
@@ -495,6 +574,8 @@ export const register: Register = on => {
         computer = (computer + 1 + Math.floor(Math.random() * (COMPUTERS - 1))) % COMPUTERS
       }
       isCarryingOn = false
+      prop = undefined
+      if (!hasLetter) turnStartedAt = await $.clock.now()
       if (comingBack === undefined) void comeBack($).catch(() => undefined)
       main = thinking()
       // A letter he reads at that computer, rather than think about it on his feet.
@@ -527,6 +608,8 @@ export const register: Register = on => {
           if (piece.kind !== 'engine') getThrough($)
           else if (isStuck || isSpent || failing !== undefined) arriving ??= $.clock.after(REPORTED, () => getThrough($))
           const act = piece.kind === 'thinking' ? thinking() : piece.kind === 'text' ? 'reply' : piece.kind === 'tool' ? actForTool(piece.name) : undefined
+          if (piece.kind === 'tool') prop = workPropFor(piece.name)
+          else if (act !== undefined) prop = undefined
           if (act !== undefined) {
             // Calling an agent starts with writing out what it should do, whoever else is at work already.
             streaming = act === 'team' ? 'reply' : act
@@ -553,6 +636,7 @@ export const register: Register = on => {
 
     if (doing === undefined) return next(e)
     running.set(e.tool_use_id, doing)
+    prop = workPropFor(e.tool) ?? prop
     // Waiting on an agent never comes before something he is doing himself.
     show($, doing === 'team' ? whatIsLeft() : doing)
 
@@ -562,6 +646,12 @@ export const register: Register = on => {
       const { backgroundTaskId, backgroundEndsWithFinalResponse, task_id } = Object(done.result) as { [key: string]: unknown }
       if (typeof backgroundTaskId === 'string' && backgroundEndsWithFinalResponse !== true) leaveRunning($, [backgroundTaskId])
       if (e.tool === 'TaskStop' && typeof task_id === 'string') end($, task_id, 'stopped')
+      // A command that failed makes him sweat; tests that pass get confetti. The command is only matched, never kept.
+      if (String(e.tool) === 'Bash' && done.deny === undefined) {
+        const { command } = Object(e) as { command?: unknown }
+        if (done.isError === true) burst('sweat')
+        else if (typeof command === 'string' && isTestCommand(command)) burst('confetti')
+      }
       if (String(e.tool) === TO_SESSION && done.deny === undefined && done.isError !== true && !NOT_THERE.test(done.text ?? '')) post($, 'out')
 
       return done
@@ -582,6 +672,8 @@ export const register: Register = on => {
       const isLost = e.reason === 'error' && (isStuck || failure === 'overloaded' || failure === 'server_error')
       wasCutShort = e.reason !== 'answer'
       isStuck = false
+      prop = undefined
+      if (!wasCutShort && (await $.clock.now()) - turnStartedAt >= LONG_JOB) burst('confetti')
       // With agents still at work he stays to keep an eye on them.
       show($, working.size > 0 ? 'team' : !wasCutShort ? 'done' : isLost ? 'lost' : isAtDesk ? 'pause' : 'idle')
       endedAt = await $.clock.now()
@@ -613,6 +705,10 @@ export const register: Register = on => {
     // A survey holds the band, the person folded it away, or there is no room for him: he steps aside.
     if (hasSurvey || isCollapsed) return next(e)
     const doing = await read($, crew)
+    if (skyClock === undefined) startSky($)
+    const shown = (await read($, view)).sky ?? undefined
+    // No words on screen: the weather and the time show only through the scene. A reader that cannot see it gets them here.
+    const alt = shown === undefined ? wordsFor(doing) : `${wordsFor(doing)} · ${shown.label}`
 
     // The terminal draws whole cells only, too coarse for him: one quiet line while there is something to tell.
     if (e.surface === 'terminal') {
@@ -622,6 +718,7 @@ export const register: Register = on => {
 
       return (
         <Box width={bodyColumns} justifyContent="flex-end">
+          {shown !== undefined && <Text color={skyColor(shown)}>{iconOf(shown.kind, shown.phase)} </Text>}
           <Text color={CLAY}>▐▛▜▌ </Text>
           <Text dimColor wrap="truncate">
             {doingWords(doing)}
@@ -633,15 +730,20 @@ export const register: Register = on => {
     if (maxRows < ROWS || bodyColumns < ALONE + 2 * MARGIN) return next(e)
     const room = roomFor(bodyColumns)
     const columns = (WIDTH + room * HELPER_WIDTH) / PER_COLUMN
+    // Where the hooks module draws him as a picture, it fills the band: a row taller when there is room, him as large as that allows.
+    const rows = maxRows >= BIG_ROWS ? BIG_ROWS : ROWS
+    const heightPx = heightFor(rows)
+    const inBand = bodyColumns - 2 * MARGIN
+    const bandRoom = roomInBand(inBand, heightPx)
 
     // No `Client` on a phone or in VS Code: a still picture of what he is doing now, drawn again when that changes.
     if (e.surface !== 'desktop') {
       const { Box, Svg } = $.ui.resolve(e)
-      const width = (WIDTH + room * HELPER_WIDTH) * SVG_SCALE
 
+      // The picture fills the band: the sky across its width, him at its right, drawn no taller than the band.
       return (
-        <Box width={bodyColumns} height={ROWS} justifyContent="flex-end" paddingRight={MARGIN}>
-          <Svg source={stillSvg(doing, room)} alt={wordsFor(doing)} width={width} height={HEIGHT * SVG_SCALE} />
+        <Box width={bodyColumns} height={rows} justifyContent="flex-end" paddingRight={MARGIN}>
+          <Svg source={stillSvg(doing, bandRoom, shown, inBand, heightPx)} alt={alt} height={heightPx} />
         </Box>
       )
     }
@@ -650,17 +752,19 @@ export const register: Register = on => {
     if (now.isFilm === true || (await isCloud($))) {
       // Read so that each new picture draws the band again.
       await read($, reel)
-      if (film === undefined) film = startFilm(doing, room)
+      if (film === undefined) film = startFilm(doing, bandRoom, shown, inBand, heightPx)
       else {
         tellFilm(film, doing)
-        roomFilm(film, room)
+        roomFilm(film, bandRoom, inBand, heightPx)
+        if (shown !== undefined) skyFilm(film, shown)
       }
       roll($)
       const { Box, Svg } = $.ui.resolve(e)
 
+      // The picture fills the band: the sky across its width, him at its right, drawn no taller than the band.
       return (
-        <Box width={bodyColumns} height={ROWS} justifyContent="flex-end" paddingRight={MARGIN}>
-          <Svg source={film.svg} alt={wordsFor(doing)} width={(WIDTH + room * HELPER_WIDTH) * FILM_SCALE} height={HEIGHT * FILM_SCALE} />
+        <Box width={bodyColumns} height={rows} justifyContent="flex-end" paddingRight={MARGIN}>
+          <Svg source={film.svg} alt={alt} height={heightPx} />
         </Box>
       )
     }
@@ -669,7 +773,7 @@ export const register: Register = on => {
 
     return (
       <Box width={bodyColumns} height={ROWS} justifyContent="flex-end" paddingRight={MARGIN}>
-        <Client key={nameOf(now)} module="./clawd.tsx" width={columns} height={ROWS} props={{ ...doing, room }} />
+        <Client key={nameOf(now)} module="./clawd.tsx" width={columns} height={ROWS} props={{ ...doing, room, ...(shown !== undefined && { sky: shown }) }} />
       </Box>
     )
   })
